@@ -2,6 +2,8 @@
 
 **草书墨迹释读与「定帖」的 Agent Skill** —— 给一张行草／狂草照片，读出释文，并回答那个 OCR 从不回答的问题：**这件临的是哪一本帖？**
 
+> *An Agent Skill for reading Chinese cursive calligraphy and identifying which work a copy follows. Judgement documents and local scripts only — no model weights, no training, no inference. 中英术语对照见文末附录。*
+
 > ### 这是什么
 >
 > 本项目是 **Agent Skill**：只有判据文档、案例档案与几个纯本地 Python 脚本，
@@ -235,6 +237,74 @@ python3 skills/calli-reader-dengyu/scripts/validate_reading.py --sheet drafts/my
 - **《草书异部同形大字典》**（刘少英编著）与 **于右任《标准草书》凡例 72 符** —— "异部同形"这一概念的正名与官方承认
 - **Kuzushiji Recognition** 社区（Kaggle 2019 及其后的开源方案）—— 日本草字转写的方法论先例
 - **邓正强** —— 提供了全部案例、每一次"你读错了"的纠正，以及那句「串写的。纯视觉。没有必要释文。」
+
+---
+
+## 十二、术语对照（中英）
+
+> 附录。中文读者的判据词，对应到英文世界里真正会被检索到的说法。
+> 「备注」一栏写的是**坑**——照字面直译会出事的那些。
+
+### 对象与载体
+
+| 中文 | 英文 | 备注 |
+|---|---|---|
+| 帖、法帖 | a ***tie*** — a short model text transmitted as rubbing or facsimile | 学术写作常直接音译 `tie`（如 *Fuguan tie*），但那是**帖名的一部分**，不是概念译法 |
+| 碑 | stele inscription | 碑是刻石，帖是刻帖或墨迹，两路材料不同 |
+| 刻帖、丛帖 | engraved model-letter collection | — |
+| 拓本 | rubbing | 不是 `print`；拓是从刻石/刻木上拓下来的 |
+| 墨迹 | ink manuscript / original ink | 与拓本相对 |
+| 尺牍 | letter (in letter format) | 不译 `correspondence`——那是文体类别，不是物质形态 |
+| 款 | inscription / artist's signature | — |
+| 印、印位 | seal; seal placement | **印位整体错位是判件最硬的反证** |
+| 题跋 | colophon(s) and inscriptions | 跋 ≠ postscript（那是文章的） |
+| 展签、图录 | exhibition label / wall label; catalogue | — |
+| 印刷复制页 | printed reproduction page | 与「影印本」不同：前者是图录里的复制页，后者是出版物 |
+
+### 动作与判定
+
+| 中文 | 英文 | 备注 |
+|---|---|---|
+| 临 | to copy after | 动词用 **copy after**，不是 `copy`（`copy` 作动词是"复制文件"） |
+| 临本 | a copy after X | 博物馆标签的通行写法 |
+| 对临 | close copy | 面对面照临，务求形似 |
+| 意临 | free / interpretive copy | 取意不取形，**微差判据在此失效** |
+| 通临 | full copy | 整篇逐行临，断行与原帖一致 |
+| 节临 | excerpt copy | 只临一段 |
+| 截临 | fragmentary copy | 列不齐，能看出截断 |
+| **定帖** | **identifying which work a copy follows** | 本仓核心。**不要译成 `authentication`**——那是辨真伪，定帖是找底本 |
+| 底本 | the source work / the work it follows | 不一定是原作，可能是刻帖或拓本 |
+| 定件 | attribution (original / copy / rubbing / reproduction) | 定件 ≠ 定帖：一个问"是不是原件"，一个问"临的哪本帖" |
+| 串写 | **non-textual writing**（no transcription exists） | **不要译 `scribble`**——scribble 指潦草，串写指"本来就不成句" |
+| 双源复核 | cross-checked against two independent sources | — |
+
+### 本仓自有概念
+
+| 中文 | 英文 | 备注 |
+|---|---|---|
+| 异部同形 | **shape-merger across radicals**（*yibu tongxing*） | 英文学界无对应词。指不同偏旁草化后塌成同一形状；建议首次出现时附拼音 |
+| 归并组 | merger group | 同形偏旁的归并集合（氵/讠/冫 等） |
+| 合体符 | composite symbol | 一个符号代表多字组合，管"字数数错" |
+| 锚字 | anchor characters | 罕见搭配（官衔、日期、套语），用于反查底本 |
+| 误读台账 | misreading ledger | 按同形组归并，不按字记 |
+| 置信度分级 | confidence tiers | 确 confirmed／较确 probable／存疑 disputed／未识 unidentified |
+| 拒读 | declining to read | 判定这一件不该出释文（串写、设计稿、复制页、局部特写） |
+
+### 书体与域外
+
+| 中文 | 英文 | 备注 |
+|---|---|---|
+| 行书／行草 | running script / semi-cursive | — |
+| 草书／大草／狂草 | cursive script / large cursive / wild cursive | — |
+| 和様草書 | Japanese *wayō* cursive | wayō 指日本化书风，与 *karayō*（唐様）相对 |
+| 変体仮名 | *hentaigana*（variant kana） | 借汉字之形记日语音，**按字义读必错** |
+| 《草诀百韵歌》 | *Caojue Baiyun Ge* — a rhymed mnemonic on cursive shape discrimination | 明代以来流传；本仓 55 联判据的出处 |
+
+### 三个最容易译错的
+
+1. **帖 → `book` / `volume`**：错。帖是一段短文本的范本，不是一本书。
+2. **临 → `copy`（动词）**：错。英文里 copy 作动词是复制文件；临摹是 `copy after`。
+3. **model**：本仓语境下**禁用**。`model calligraphy` 会被读成"AI 模型生成的书法"，与"不含模型权重"直接冲突。要说法帖就写 *tie* 或 *model text*。
 
 ---
 
