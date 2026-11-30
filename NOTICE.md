@@ -2,14 +2,11 @@
 
 ## 1. 命名说明
 
-本仓名 `calli-reader-dengyu` 是对 **CalliReader**（Luo Yuxuan et al., *CalliReader: Contextualizing
-Chinese Calligraphy via an Embedding-aligned Vision Language Model*, ICCV 2025, pp. 23030–23040；
-代码 <https://github.com/LoYuXr/CalliReader>）的致敬式命名。
+`calli-reader-dengyu` = calligraphy（书法）+ reader（释读）+ dengyu（作者）。
 
-- 本仓**不是**该项目的官方分支、复现、权重封装或衍生作品。
-- 本仓**不含**任何模型权重、训练代码或推理管线。
-- 两个项目**无隶属、无资助、无背书关系**；命名若造成混淆，请以本声明为准。
-- 若 CalliReader 作者认为此命名不当，开 issue 说明，本仓即改名。
+- 本项目是 **Agent Skill**，不含模型权重、训练代码或推理管线。
+- 仓内全部内容为判据文档、案例档案与本地脚本；读字能力由调用它的多模态模型提供。
+- 命名只描述功能，不指向任何其他项目。
 
 ## 2. 图像来源与权利
 
