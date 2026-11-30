@@ -205,7 +205,7 @@ python3 skills/calli-reader-dengyu/scripts/validate_reading.py --sheet drafts/my
 
 - GitHub：**[@DrBearlost](https://github.com/DrBearlost)**
 - 把这套判据用到**自己的藏品、拍卖图录、数字化项目**：欢迎开 issue 或 fork；商业授权也走这里
-- 邮箱（与站上公开的同一个）：`dr.dengyu@outlook.com`
+- 联系方式：见 [网站幕后 · 本站是谁搭的](https://dengzq.art/colophon) —— 邮箱、以及这个站是怎么搭的，都写在那页
 
 > **分工：邓正强写，邓聿读、判、整理成工具。**
 > 这份仓是那套协作关系的公开副产品。第一条铁律之所以写「能问到作者就问作者」，是因为这里的每一次读错，最后都是被写字的人当场纠正的 —— 台账里那些 `夺／破`、`与／如`、`耶／郎`，没有一条是靠眼力抠出来的。
