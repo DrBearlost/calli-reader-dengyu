@@ -12,29 +12,30 @@ S=$SKILL_ROOT
 # 1) 建库/扩充：给整图 + 已知释文，按列自动切字入库
 python3 $S/scripts/glyph_bank.py seed --image 图.jpg --bank $S/assets \
   --col 1450:165:准告降一官 --col 1280:170:今已一年 --source "作者A·作品X"
-# 2) 登记单个字（有精确坐标时，质量最高，务必优先用这个）
+# 2) 登记单个字（有精确坐标时，质量最高，务必优先用这个；--box 支持逗号或空格四数；反白稿加 --invert，压红印加 --drop-red）
 python3 $S/scripts/glyph_bank.py add --image 图.jpg --bank $S/assets \
   --box 830,60,950,240 --char 覓 --source "作者A·杂抄"
-# 3) 遇到疑难字：拿它的框去库里找最像的
+# 3) 遇到疑难字：拿它的框去库里找最像的（默认 structural 骨架+四向笔势场比对，只查 quality=exact 精确样本；要纳入等分粗框加 --include-est）
 python3 $S/scripts/glyph_bank.py match --image 图.jpg --bank $S/assets --box 608,182,772,350 --top 8
-# 4) 总览
+# 4) 总览与拼图目验预览
 python3 $S/scripts/glyph_bank.py list --bank $S/assets --char 鵝
+python3 $S/scripts/glyph_bank.py preview --bank $S/assets --out $S/assets/exact-preview.png
 ```
 
 使用规矩：
 - **质量分级**：`exact`＝按墨迹外框精确切分；`est`＝列内等分近似框（只适合同字粗比对，别当结论依据）。列表里会报近似框数量。
 - **横向不要裁窄**：大草的字在 x 方向互咬，裁窄会切断笔画；纵向用 band 参数（默认 0.55）避开邻列长撇造成的串行。
 - **先查库，再问人，最后才盲猜**：同一个字在同一作者笔下高度一致，库里同字比对通常一眼就分出来。
-- **反白件（浅字压深底）入库前先整幅反相。** 脚本判墨是 `ink = arr < 110`，假定深字浅底；朱红底灰度约 85，会被整片当成墨，切出来全是底。做法：`ImageOps.invert(Image.open(x).convert('L')).save('x_inv.png')`，再用它 `add`，字符标签不变——反相只换明暗，不换字形。2026-11-30「江湖意境」四字即以此法入库。
+- **反白件（浅字压深底）与压朱印件直接传参**：脚本判墨是 `ink = arr < 110`，假定深字浅底；朱红底或黑底反白稿（如「江湖意境」「意銅卵」）直接加 **`--invert`** 即可自动反相入库／比对，字压红印处加 **`--drop-red`** 滤除红印，字符标签不变。2026-11-30「江湖意境」四字即以反相法入库。
 - **误读也入库**：把「我读成 X → 实为 Y」两笔都存（标签分别记 X 与 Y），这套私人同形字表比任何通用表都准。
+- **结构化骨架比对（`v1.20.0` 默认 `--method structural`）**：针对行草肥瘦不一、浓淡涨缩与飞白裂丝导致旧版纯像素点积失效的问题，`match` 默认先做 8-邻域石花去噪与 `0.35` 次幂长宽比柔化质心对齐，再提取 **Zhang-Suen 单像素中轴骨架（±2px Chamfer 容差双向重合度）＋ 4×4/8×8 四方向（横／竖／撇／捺）笔势场零均值相关** 综合打分（若需回退旧版像素点积传 `--method pixel`）；`seed` 自动切列时亦会先剥离纵向细游丝再找墨谷。
 
-## 整行切字（`scripts/split_line.py`，2026-11-30 加）
+## 整行切字（`scripts/split_line.py`，2026-11-30 加，`v1.20.0` 升级去牵丝与盲读裁片）
 
-一件横披写了二十字、释文又有原诗作底，想「逐字配准入库」时用这个：把一行按墨量低谷切成 N 段，
-再从起首字编号输出。
+一件横披写了二十字、释文又有原诗作底，想「逐字配准入库」时用这个：默认先剥离字间横向细游丝（`strip_horizontal_ligatures`，避免连笔横带填平墨谷；可用 `--no-strip-ligatures` 关闭），再按墨量低谷动态规划切成 N 段，从起首字编号输出；加 **`--blind-crops`** 可同步导出 `blind/01.png…NN.png` 单字遮罩盲读片（保留 10% 引带、纸底中位色遮盖邻字）。
 
 ```bash
-python3 scripts/split_line.py --image 条.jpg --chars 20 --rtl --out segs --mark --drop-red
+python3 scripts/split_line.py --image 条.jpg --chars 20 --rtl --out segs --mark --drop-red --blind-crops
 python3 scripts/split_line.py --image 条.jpg --chars 20 --rtl --out segs \
   --cuts 0,61,103,154,...    # 人工给边界（N+1 个），跳过自动切分
 ```
@@ -47,5 +48,5 @@ python3 scripts/split_line.py --image 条.jpg --chars 20 --rtl --out segs \
 
 **口径**：自动切分给出的是"候选"，不是"结论"。判定仍按《草诀百韵歌》与归并组走；切不准的字宁缺勿滥——**进库的每个字都要能回指到一个已核过的位置**，否则库会越建越脏。
 
-## 字形库·最小可用集
-`references/glyph-set-minimal.md` —— 首批 16 字（覓得江表唯長沙新城風里聞香鵝善鳴），全部为作者确认或已定死的写法，预览见 `assets/minset-preview.png`。扩充方法、已知可改进项都在该文件里。**先查库、再问人、最后才盲猜。**
+## 字形库·最小可用集与邓正强真迹精确库（`v1.20.0` 扩容）
+`references/glyph-set-minimal.md` —— 首批 16 字（覓得江表唯長沙新城風里聞香鵝善鳴），全部为作者确认或已定死的写法，预览见 `assets/minset-preview.png`。`v1.20.0` 已从 `dengzq.art` 11 件已核定作品（《登鹳雀楼》《国难》《借境》《博雅閣》《意銅卵》《走个面》《闪电五连鞭》《接化發》《境界》《研山铭》《粮院帖》等）逐框目验扩充至 **121 枚 `exact` 精确真迹样本（覆盖 110 个单字；全库共 151 枚样本覆盖 130 字）**，全集拼图预览见 `assets/exact-preview.png`。**先查库、再问人、最后才盲猜。**

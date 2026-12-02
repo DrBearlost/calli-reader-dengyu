@@ -7,11 +7,12 @@
 不管你要发到哪儿 —— 个人站点、公众号、图录、还是只存本地 —— 先过这一道。
 
 校验五项：
-  1. 形态（A/B/C）与读通率是否自洽（A 要求 ≥70%；B 不许出现释文；C 允许不附释文）
+  1. 形态（A/B/C）与读通率是否自洽（A 要求 ≥70% 直读率或 ≥85% 对位覆盖率；B 不许出现释文；C 允许不附释文）
   2. 题名／说明／材质三语是否齐（缺哪语说哪语）
-  3. 说明长度是否落在该形态的区间（A 150–200 字；C 60–90 字）
-  4. 正文里有没有占位符（〔〕【】<>…）与"待补/待核"这类词 —— 成品必须能直接印
-  5. 照片在不在、长边够不够（<1200px 会糊）
+  3. 说明长度是否落在该形态的区间（A 三段常 180–480 字；C 60–90 字），并按 2026-11-30 起的
+     A 三段体例查「释文起头」与「说人话：」段在不在
+  4. 正文里有没有占位符（〔〕【】<>…）与"待补/待核"这类词，以及未识字 □ —— 三语全字段都查，成品必须能直接印
+  5. 照片在不在、长边够不够（<1200px 会糊；按 EXIF 转正后量）
 
 用法：
   python3 validate_reading.py --sheet drafts/fuguan.json            # 校验 + 打确认卡
@@ -55,13 +56,14 @@ def norm(t: str) -> str:
 
 
 def image_long_edge(path: str):
-    """长边像素。没有 PIL 就返回 None（不因此挡下，只少一道提示）。"""
+    """长边像素（按 EXIF 转正后量）。没有 PIL 就返回 None（不因此挡下，只少一道提示）。"""
     try:
-        from PIL import Image  # type: ignore
+        from PIL import Image, ImageOps  # type: ignore
     except Exception:
         return None
     try:
         with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im)
             return max(im.size)
     except Exception:
         return None
@@ -90,23 +92,25 @@ def validate(sheet: dict, allow_missing: bool = False):
         if not transcription:
             problems.append('A 形态必须有 reading.transcription（释文）')
         if rate is None or not (0 <= float(rate) <= 1):
-            problems.append('A 形态必须给 reading.readRate（0–1，图上已读字数÷总字数），算式写进 reading.notes')
+            problems.append('A 形态必须给 reading.readRate（0–1，直读率或整段逐列对位覆盖率），算式写进 reading.notes')
         elif rate < 0.7:
             problems.append(f'A 形态的读通率 {rate:.0%} 不到七成 —— 改成 B（只交报告）或 C（只交展签）')
     if mode == 'B' and transcription:
         problems.append('B 形态只交九节解读报告，不该附释文 —— 要附释文就说明已读通七成，改 A')
     if mode == 'C' and rate is not None and rate >= 0.7:
-        notes.append(f'读通率 {rate:.0%} 已经够 A，却只交展签：确认不是漏了释文')
+        notes.append(f'读通率 {rate:.0%} 已经够 A，却只交 C 展签：确认是否为题匾／梗字／摘字而刻意不附释文')
 
     # --- 2. 题名与三语 ---
     title, title_en, title_ja = s(sheet.get('title')), s(sheet.get('titleEn')), s(sheet.get('titleJa'))
     desc, desc_en, desc_ja = s(sheet.get('description')), s(sheet.get('descEn')), s(sheet.get('descJa'))
     medium, medium_en, medium_ja = s(sheet.get('medium')), s(sheet.get('mediumEn')), s(sheet.get('mediumJa'))
 
+    alt_titles = [s(x) for x in (sheet.get('altTitles') or []) if s(x)]
+
     if not title:
         problems.append('没有题名（title）')
-    elif len(title) > 8:
-        notes.append(f'题名 {len(title)} 字，长了（自书 2–4 字；「临〇〇「帖名」」这类专名题可以长）')
+    elif len(title) > 10:
+        notes.append(f'题名 {len(title)} 字，偏长（自书常取 2–4 字；「临〇〇《帖名》」这类专名题可长）')
     for label, cn, en, ja in (('题名', title, title_en, title_ja),
                               ('说明', desc, desc_en, desc_ja),
                               ('材质', medium, medium_en, medium_ja)):
@@ -119,23 +123,42 @@ def validate(sheet: dict, allow_missing: bool = False):
     else:
         n = len(norm(desc))
         if n < 60:
-            notes.append(f'说明 {n} 字，偏短（A 形态 150–200 字；C 形态 60–90 字）')
-        if n > 420:
-            notes.append(f'说明 {n} 字，偏长（A 形态 150–200 字；C 形态 60–90 字）')
+            notes.append(f'说明 {n} 字，偏短（A 形态三段常 180–480 字；C 形态 60–90 字）')
+        if n > 520:
+            notes.append(f'说明 {n} 字，偏长（A 形态含释文＋白话＋背景评价常 ≤500 字；C 形态 60–90 字）')
         if mode == 'A' and transcription:
             head = norm(transcription)[:10]
             if head and head not in norm(desc):
-                notes.append('说明里没看到释文起头 —— A 形态惯例是第一段整段释文加引号，第二段才是背景与评价')
-        if UNREAD_RE.search(desc):
-            msg = ('说明里有未识字「□」：带 □ 的释文不该当成品交付'
+                notes.append('说明里没看到释文起头 —— A 形态第一段须为整段释文加引号')
+            if '说人话' not in desc:
+                notes.append('A 形态说明未见「说人话：」—— 2026-11-30 起默认三段（释文＋说人话白话＋背景评价），确认是否刻意省略')
+
+    # --- 3b. 未识字 □（三语全字段；A 形态连释文一起查） ---
+    unread_fields = [('说明(中)', desc), ('说明(英)', desc_en), ('说明(日)', desc_ja)]
+    if mode == 'A':
+        unread_fields.insert(0, ('reading.transcription', transcription))
+    for label, text in unread_fields:
+        if text and UNREAD_RE.search(text):
+            msg = (f'{label}里有未识字「□」：带 □ 的释文不该当成品交付'
                    '（先补图，或改 C 形态／节选已读通的一段）')
             (notes if allow_missing else problems).append(msg)
 
-    # --- 4. 占位符 ---
-    for label, text in (('题名', title), ('说明', desc), ('材质', medium)):
+    # --- 4. 占位符（三语全字段） ---
+    all_fields = (
+        ('题名(中)', title), ('题名(英)', title_en), ('题名(日)', title_ja),
+        ('说明(中)', desc), ('说明(英)', desc_en), ('说明(日)', desc_ja),
+        ('材质(中)', medium), ('材质(英)', medium_en), ('材质(日)', medium_ja),
+    )
+    for label, text in all_fields:
+        if not text:
+            continue
         hits = PLACEHOLDER_RE.findall(text) + TODO_RE.findall(text)
         if hits:
-            problems.append(f'{label}里有方括号／占位符（{" ".join(sorted(set(hits)))}）—— 正文写出来就要能直接印')
+            problems.append(f'{label}里有方括号／尖括号／占位符（{" ".join(sorted(set(hits)))}）—— 正文写出来就要能直接印')
+    if mode == 'A' and transcription:
+        thits = PLACEHOLDER_RE.findall(transcription) + TODO_RE.findall(transcription)
+        if thits:
+            problems.append(f'reading.transcription 里有方括号／占位符（{" ".join(sorted(set(thits)))}）—— 异文请用全角圆括号如「皇（惶）」')
 
     # --- 5. 照片 ---
     photos = [s(p) for p in (sheet.get('photos') or []) if s(p)]
@@ -147,7 +170,7 @@ def validate(sheet: dict, allow_missing: bool = False):
             continue
         edge = image_long_edge(p)
         if edge is not None and edge < 1200:
-            problems.append(f'照片长边 {edge}px < 1200：放大后笔画边缘会糊（{os.path.basename(p)}）')
+            problems.append(f'照片长边 {edge}px < 1200：放大后笔画边缘会糊，先要到原图（{os.path.basename(p)}）')
 
     data = {
         'slug': slug,
@@ -155,6 +178,7 @@ def validate(sheet: dict, allow_missing: bool = False):
                     'transcription': transcription, 'notes': s(reading.get('notes'))},
         'photos': photos,
         'title': title, 'titleEn': title_en, 'titleJa': title_ja,
+        'altTitles': alt_titles,
         'medium': medium, 'mediumEn': medium_en, 'mediumJa': medium_ja,
         'dimensions': s(sheet.get('dimensions')), 'year': s(sheet.get('year')),
         'description': desc, 'descEn': desc_en, 'descJa': desc_ja,
@@ -169,17 +193,20 @@ def card_of(d: dict) -> str:
     rate_txt = f'{float(rate):.0%}' if isinstance(rate, (int, float)) else '未给'
     what = '＋'.join(x for x in [r['form'], (f'底本 {r["base"]}' if r['base'] else '自书'),
                                  f'读通率 {rate_txt}'] if x)
-    body = r['transcription'] if r['mode'] == 'A' and r['transcription'] else '正文读不通，本次只交展签'
+    body = r['transcription'] if r['mode'] == 'A' and r['transcription'] else '正文不附全篇释文，本次交 C 形态展签'
+    alt_txt = f"；备选：{'、'.join(d['altTitles'])}" if d.get('altTitles') else ''
+    n_photos = len(d['photos'])
+    photo_txt = '主图 1 张' if n_photos == 1 else f'主图 1 张＋局部／副图 {n_photos - 1} 张'
     return f"""**「{d['title']}」·交付确认**
 
 1. **这件是什么**：{what}
 2. **释文／读法**：{body}
-3. **题名**：{d['title']}（{d['titleEn']}／{d['titleJa']}）
+3. **题名**：主选「{d['title']}」（{d['titleEn']}／{d['titleJa']}）{alt_txt}
 4. **说明**
    - 中文：{d['description']}
    - English：{d['descEn']}
    - 日本語：{d['descJa']}
-5. **著录要素**：材质 {d['medium'] or '未给'}／尺寸 {d['dimensions'] or '留空'}／年份 {d['year'] or '留空'}／图 {len(d['photos'])} 张
+5. **著录要素**：材质 {d['medium'] or '未给'}／尺寸 {d['dimensions'] or '留空'}／年份 {d['year'] or '留空'}／图 {photo_txt}
 6. **缺项与要你定的**：{'尺寸、年份、印文先留空' if (not d['dimensions'] or not d['year']) else '无'}
 
 （停在卡上，等委托方回话再落任何正式文本。）"""

@@ -4,7 +4,7 @@
 用法：
   python3 edge_ink_test.py IMG.jpg 1190            # 检验 x≈1190 处的竖边
   python3 edge_ink_test.py IMG.jpg 1190 --half 14  # 两侧各取 14px
-  python3 edge_ink_test.py IMG.jpg 1190 --crop out.png --y 1000 1200
+  python3 edge_ink_test.py IMG.jpg 1190 --crop out.png --y 1000 1200 --drop-red
 
 判读口径：
   · 若该处墨被直线齐口切断、断口另一侧为干净纸面  → 两纸叠压（有笔画被压住，释文必缺字）
@@ -19,8 +19,13 @@ import numpy as np
 from PIL import Image, ImageEnhance, ImageOps
 
 
-def load(path):
-    im = Image.open(path)
+def load(path, drop_red=False):
+    im = ImageOps.exif_transpose(Image.open(path))
+    if drop_red:
+        rgb = np.array(im.convert("RGB")).astype(np.int32)
+        red = (rgb[:, :, 0] > 110) & (rgb[:, :, 0] - rgb[:, :, 1] > 35) & (rgb[:, :, 0] - rgb[:, :, 2] > 35)
+        rgb[red] = 255
+        im = Image.fromarray(rgb.astype(np.uint8))
     if im.mode != "L":
         im = ImageOps.grayscale(im)
     return ImageOps.autocontrast(im, cutoff=1)
@@ -49,9 +54,10 @@ def main():
     ap.add_argument("--gap", type=int, default=0, help="(保留) 预留：两纸边间距")
     ap.add_argument("--crop", default="", help="另存裁图路径")
     ap.add_argument("--y", nargs=2, type=int, default=None, help="裁图 y 范围")
+    ap.add_argument("--drop-red", action="store_true", help="先滤除骑缝朱印，只检验黑墨是否跨缝")
     args = ap.parse_args()
 
-    gray = load(args.image)
+    gray = load(args.image, drop_red=args.drop_red)
     ink = np.array(gray) < args.ink_thresh
     x0 = max(0, args.x - args.half)
     x1 = args.x + args.gap
@@ -72,7 +78,7 @@ def main():
         c = gray.crop((max(0, args.x - 120), y0, min(gray.size[0], args.x + 140), y1))
         w, h = c.size
         s = min(8.0, 1200 / max(w, h))
-        c = c.resize((int(w * s), int(h * s)), Image.LANCZOS)
+        c = c.resize((max(1, int(w * s)), max(1, int(h * s))), Image.Resampling.LANCZOS)
         c = ImageEnhance.Contrast(c).enhance(1.2)
         c.save(args.crop)
         print("裁图", args.crop, c.size)

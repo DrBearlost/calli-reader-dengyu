@@ -1,37 +1,36 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""split_line.py — 把一行字（横披／长卷的一条）按墨量切成一字一段，供逐字核对与入库。
+"""split_line.py — 把一行字（横披／长卷的一条）按墨量切成一字一段，供逐字核对、盲读与入库。
 
 为什么不用等分：大草的字距从不均匀，两字常连成一笔，等分二十格只有一半落在字上
-（2026-11-30「录余丛诗」就是这么卡住的）。这里改走**动态规划切分**：
-把切点放在 x 方向的墨量低谷，同时约束每段宽度，使二十段各自咬住一个字。
+（2026-11-30「录余丛诗」就是这么卡住的）。这里走**牵丝剥离 + 动态规划切分**：
+先把横向细牵丝从投影掩膜里临时剥掉，再把切点放在 x 方向的墨量低谷，同时约束每段宽度。
 
 用法：
   python3 split_line.py --image 条.jpg --chars 20 --rtl --out seg/
-      --chars N        字数（已知释文就数得出来）
-      --rtl            右起（横披、尺牍横写）；不给则左起
-      --pad 6          每段左右多留的像素
-      --min-ratio .55  最窄段＝均宽 × 该值
-      --max-ratio 1.9  最宽段＝均宽 × 该值
-      --thresh 110     判墨阈值（灰度）
-      --mark           额外输出一张画了切线的整图
+      --chars N             字数（已知释文或点算字头数）
+      --rtl                 右起（横披、尺牍横写）；不给则左起
+      --pad 6               每段左右多留的像素
+      --min-ratio .55       最窄段＝均宽 × 该值
+      --max-ratio 1.9       最宽段＝均宽 × 该值
+      --thresh 110          判墨阈值（灰度）
+      --drop-red            滤掉朱印再切
+      --invert              反白稿先反相再切
+      --no-strip-ligatures  关闭投影前的细牵丝剥离
+      --blind-crops         额外输出 blind/01.png…NN.png（保留 10% 入出锋引带、纸色遮罩邻字，防上下文脑补）
+      --mark                额外输出一张画了切线的整图
 
-输出：seg/01.png … seg/NN.png（从起首字编号）＋ seg/_lines.png（划线图，--mark 时）
-
-口径与注意：
-- 切的依据是**墨量低谷**，不是字的重心；字与字若完全粘连（一笔到底），低谷不存在，
-  脚本会把两字切在一段里——这时**宁可少切，不要硬切**，人工补一刀即可。
-- 落在纸边的字（末字常常向右带出）会被 pad 拉宽，属正常。
+输出：seg/01.png … seg/NN.png（从起首字编号）＋ seg/_lines.png（划线图，--mark 时）＋ seg/blind/*.png（--blind-crops 时）
 """
 import argparse
 import os
 
 import numpy as np
-from PIL import Image, ImageEnhance, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 
 
-def load_gray(path, drop_red=False):
-    im = Image.open(path).convert("RGB")
+def load_gray(path, drop_red=False, invert=False):
+    im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
     if drop_red:
         # 朱印：R 高而 G/B 低。混在图里会占掉一整段的墨量，先洗掉再切。
         a = np.array(im).astype(np.int32)
@@ -39,12 +38,52 @@ def load_gray(path, drop_red=False):
         a[red] = 255
         im = Image.fromarray(a.astype(np.uint8))
     g = im.convert("L")
+    if invert:
+        g = ImageOps.invert(g)
     return g, np.array(g).astype(np.int32)
 
 
-def profile_of(arr, thresh, smooth=5):
-    ink = (arr < thresh).astype(np.float32)
-    prof = ink.sum(axis=0)
+def strip_horizontal_ligatures(ink):
+    """剥离横向细牵丝（仅用于投影找谷，不破坏输出原图）：
+    逐列扫描纵向连续墨段；横穿字缝的游丝在每一列上的纵向厚度远小于主笔。
+    将厚度 ≤ 中位纵向段长 28%（且 ≤ 6px）的细丝置零，让字间低谷重新显露。
+    """
+    h, w = ink.shape
+    runs_all = []
+    col_runs = [[] for _ in range(w)]
+    for x in range(w):
+        col = ink[:, x]
+        if not col.any():
+            continue
+        padded = np.concatenate(([False], col, [False]))
+        diff = np.diff(padded.astype(np.int8))
+        starts = np.where(diff == 1)[0]
+        ends = np.where(diff == -1)[0]
+        for s, e in zip(starts, ends):
+            ln = int(e - s)
+            runs_all.append(ln)
+            col_runs[x].append((int(s), int(e), ln))
+    if not runs_all:
+        return ink
+    med = float(np.median(runs_all))
+    if med < 5.0:
+        return ink
+    cutoff = min(6, max(2, int(round(med * 0.28))))
+    cleaned = ink.copy()
+    for x in range(w):
+        # 仅当该列总墨量本就偏少（疑似字缝游丝列）时剥离细丝，避免误伤字心短横
+        if len(col_runs[x]) <= 2 and sum(r[2] for r in col_runs[x]) <= cutoff * 2:
+            for s, e, ln in col_runs[x]:
+                if ln <= cutoff:
+                    cleaned[s:e, x] = False
+    return cleaned
+
+
+def profile_of(arr, thresh, smooth=5, strip_ligatures=True):
+    ink = arr < thresh
+    if strip_ligatures:
+        ink = strip_horizontal_ligatures(ink)
+    prof = ink.astype(np.float32).sum(axis=0)
     if smooth > 1:
         k = np.ones(smooth, np.float32) / smooth
         prof = np.convolve(prof, k, mode="same")
@@ -56,7 +95,6 @@ def split_dp(prof, n, min_w, max_w):
     W = len(prof)
     cost = prof / (prof.max() + 1e-6)
     INF = 1e18
-    # dp[k][x]：前 k 段刚好盖到 x
     dp = np.full((n + 1, W + 1), INF, dtype=np.float64)
     back = np.zeros((n + 1, W + 1), dtype=np.int32)
     dp[0][0] = 0.0
@@ -70,7 +108,6 @@ def split_dp(prof, n, min_w, max_w):
             prev = dp[k - 1][xs]
             if not np.isfinite(prev).any():
                 continue
-            # 落点代价 = 该处墨量（越低越好） + 极小的宽度惩罚，避免全挤在窄段
             tot = prev + cost[x - 1] * 1.0
             j = int(np.argmin(tot))
             dp[k][x] = tot[j]
@@ -86,6 +123,33 @@ def split_dp(prof, n, min_w, max_w):
     return cuts
 
 
+def save_blind_crop(arr, x0, x1, thresh, collar_ratio, out_path):
+    """单字遮罩盲读图：保留本字外框 + 10% 入出锋引带，其余邻字区用纸底中位灰度遮盖。"""
+    H, W = arr.shape
+    seg_w = max(4, x1 - x0)
+    collar = max(3, int(round(seg_w * collar_ratio)))
+    outer = max(collar + 8, int(round(seg_w * 0.30)))
+    cx0, cx1 = max(0, x0 - outer), min(W, x1 + outer)
+    kx0, kx1 = max(0, x0 - collar), min(W, x1 + collar)
+
+    paper_vals = arr[arr >= thresh]
+    paper_med = int(np.median(paper_vals)) if paper_vals.size else 238
+
+    patch = np.full((H, cx1 - cx0), paper_med, dtype=np.uint8)
+    patch[:, (kx0 - cx0) : (kx1 - cx0)] = np.clip(arr[:, kx0:kx1], 0, 255).astype(np.uint8)
+    im_b = Image.fromarray(patch, mode="L")
+    im_b = ImageOps.autocontrast(im_b, cutoff=1)
+    # 标出本字主框上下刻度（不压墨迹），方便区分主笔与 10% 引带区
+    rgb = im_b.convert("RGB")
+    dr = ImageDraw.Draw(rgb)
+    bx0, bx1 = x0 - cx0, x1 - cx0
+    for bx in (bx0, bx1):
+        if 0 <= bx < rgb.width:
+            dr.line((bx, 0, bx, min(8, H - 1)), fill=(180, 120, 80), width=1)
+            dr.line((bx, max(0, H - 9), bx, H - 1), fill=(180, 120, 80), width=1)
+    rgb.save(out_path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--image", required=True)
@@ -99,11 +163,15 @@ def main():
     ap.add_argument("--mark", action="store_true")
     ap.add_argument("--cuts", default="", help="人工切点，逗号分隔的 x 值（含 0 与 W，共 N+1 个）；给了就不跑 DP")
     ap.add_argument("--drop-red", action="store_true", help="先滤掉朱印再切（印在纸上时几乎是必需的）")
+    ap.add_argument("--invert", action="store_true", help="反白稿（浅字压深底）先反相再切")
+    ap.add_argument("--no-strip-ligatures", action="store_true", help="关闭投影找谷前的横向细牵丝剥离")
+    ap.add_argument("--blind-crops", action="store_true", help="额外输出 blind/01.png…NN.png 遮罩盲读图（防整句脑补）")
+    ap.add_argument("--collar", type=float, default=0.10, help="盲读图保留入出锋引带比例，默认 0.10")
     a = ap.parse_args()
 
-    im, arr = load_gray(a.image, drop_red=a.drop_red)
+    im, arr = load_gray(a.image, drop_red=a.drop_red, invert=a.invert)
     W, H = im.size
-    prof = profile_of(arr, a.thresh)
+    prof = profile_of(arr, a.thresh, strip_ligatures=not a.no_strip_ligatures)
     mean_w = W / a.chars
     if a.cuts.strip():
         cuts = [int(v) for v in a.cuts.replace(" ", "").split(",") if v != ""]
@@ -116,7 +184,10 @@ def main():
     print(f"段宽 {widths}  (均宽 {mean_w:.0f}，最窄 {min(widths)}，最宽 {max(widths)})")
 
     os.makedirs(a.out, exist_ok=True)
-    # 起首在右 → 从右往左编号
+    blind_dir = os.path.join(a.out, "blind")
+    if a.blind_crops:
+        os.makedirs(blind_dir, exist_ok=True)
+
     order = list(range(a.chars))
     if a.rtl:
         order = list(reversed(order))
@@ -124,6 +195,8 @@ def main():
         x0, x1 = cuts[seg], cuts[seg + 1]
         box = (max(0, x0 - a.pad), 0, min(W, x1 + a.pad), H)
         im.crop(box).save(os.path.join(a.out, f"{idx:02d}.png"))
+        if a.blind_crops:
+            save_blind_crop(arr, x0, x1, a.thresh, a.collar, os.path.join(blind_dir, f"{idx:02d}.png"))
 
     if a.mark:
         vis = ImageOps.autocontrast(im, cutoff=1)
@@ -134,7 +207,10 @@ def main():
             for y in range(H):
                 px[cc, y] = (220, 40, 40)
         vis.save(os.path.join(a.out, "_lines.png"))
-    print(f"已切 {a.chars} 段 → {a.out}")
+    msg = f"已切 {a.chars} 段 → {a.out}"
+    if a.blind_crops:
+        msg += f"（含遮罩盲读图 {blind_dir}）"
+    print(msg)
 
 
 if __name__ == "__main__":
