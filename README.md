@@ -170,7 +170,7 @@ ln -s "$PWD/skills/calli-reader-dengyu" ~/.codex/skills/calli-reader-dengyu     
 
 > 「这件写的什么？临的哪本帖？」
 > 「读一下这件，再给我写个中英日三语展签。」
-> 「这件站上还没有，先解读，确认过再发。」
+> 「这件还没公开过，先解读，确认过再发。」
 
 **脚本依赖**：Python 3.9+；`validate_reading.py` 与 `search_tie.py` 无第三方依赖（前者 Pillow 可选，只用于照片长边提示）；`glyph_bank.py`／`slice_calligraphy.py`／`split_line.py` 需要 `numpy` + `Pillow`。
 
